@@ -55,13 +55,33 @@ class BotJuntar(discord.Client):
         super().__init__(intents=intents)
         self.tree = app_commands.CommandTree(self)
 
+    def enlace_invitacion(self) -> str:
+        permisos = discord.Permissions(view_channel=True, connect=True, move_members=True)
+        return discord.utils.oauth_url(
+            self.application_id or 0, permissions=permisos, scopes=("bot", "applications.commands")
+        )
+
     async def setup_hook(self) -> None:
         # Sincroniza solo en el servidor indicado para que los comandos aparezcan al instante.
-        comandos = await self.tree.sync(guild=GUILD)
+        try:
+            comandos = await self.tree.sync(guild=GUILD)
+        except discord.Forbidden:
+            log.error(
+                "Discord rechazó registrar /juntar en el servidor %s (403 Missing Access). "
+                "Revisa que GUILD_ID sea el ID del SERVIDOR (no de un canal ni de un usuario) y que el bot "
+                "esté invitado ahí con los scopes 'bot' y 'applications.commands'.",
+                GUILD_ID,
+            )
+            log.error("Invita el bot con este enlace y reinícialo: %s", self.enlace_invitacion())
+            return
         log.info("Sincronizados %d comando(s) en el servidor %s", len(comandos), GUILD_ID)
 
     async def on_ready(self) -> None:
         log.info("Conectado como %s (ID %s)", self.user, self.user.id if self.user else "?")
+        if self.get_guild(GUILD_ID) is None:
+            nombres = ", ".join(f"{g.name} ({g.id})" for g in self.guilds) or "ninguno"
+            log.error("El bot NO está en el servidor %s. Servidores donde sí está: %s", GUILD_ID, nombres)
+            log.error("Enlace de invitación: %s", self.enlace_invitacion())
 
 
 client = BotJuntar()

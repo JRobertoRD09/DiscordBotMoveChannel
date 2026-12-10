@@ -1,8 +1,11 @@
 """Bot de Discord que reúne en un canal de voz a todas las personas conectadas en voz.
 
 Variables de entorno requeridas:
-    DISCORD_TOKEN  Token del bot (nunca se escribe en el código).
-    GUILD_ID       ID del servidor donde se registran los comandos.
+    DISCORD_TOKEN      Token del bot (nunca se escribe en el código).
+    GUILD_ID           ID del servidor donde se registran los comandos.
+    CANAL_REVISION_ID  Canal donde llegan las solicitudes de parcelas (ver parcelas.py).
+    CANAL_LISTA_ID     Canal donde se publica la lista de parcelas aprobadas.
+    ROL_REVISOR_ID     (opcional) Rol que puede aprobar o rechazar parcelas.
 """
 
 import logging
@@ -11,6 +14,8 @@ import sys
 
 import discord
 from discord import app_commands
+
+from parcelas import registrar_parcelas
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 log = logging.getLogger("bot")
@@ -56,18 +61,28 @@ class BotJuntar(discord.Client):
         self.tree = app_commands.CommandTree(self)
 
     def enlace_invitacion(self) -> str:
-        permisos = discord.Permissions(view_channel=True, connect=True, move_members=True)
+        permisos = discord.Permissions(
+            view_channel=True,
+            connect=True,
+            move_members=True,
+            send_messages=True,
+            embed_links=True,
+            read_message_history=True,
+        )
         return discord.utils.oauth_url(
             self.application_id or 0, permissions=permisos, scopes=("bot", "applications.commands")
         )
 
     async def setup_hook(self) -> None:
+        # Registra /parcelas y sus botones persistentes antes de sincronizar.
+        registrar_parcelas(self, self.tree, GUILD_ID)
+
         # Sincroniza solo en el servidor indicado para que los comandos aparezcan al instante.
         try:
             comandos = await self.tree.sync(guild=GUILD)
         except discord.Forbidden:
             log.error(
-                "Discord rechazó registrar /juntar en el servidor %s (403 Missing Access). "
+                "Discord rechazó registrar los comandos en el servidor %s (403 Missing Access). "
                 "Revisa que GUILD_ID sea el ID del SERVIDOR (no de un canal ni de un usuario) y que el bot "
                 "esté invitado ahí con los scopes 'bot' y 'applications.commands'.",
                 GUILD_ID,

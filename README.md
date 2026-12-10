@@ -39,7 +39,7 @@ Si falta alguna (salvo `ROL_REVISOR_ID`), el bot muestra el error en consola y s
 - El miembro elige Tier, Distrito y Número, le pone nombre, y la solicitud llega a `CANAL_REVISION_ID` con botones Aprobar y Rechazar. Le avisa por DM el resultado.
 - Los botones siguen funcionando después de reiniciar el bot.
 - Los datos se guardan en `parcelas.json` junto a `main.py` (no se sube al repo). Si lo borras, se pierden las parcelas inscritas.
-- Las opciones de Tier, Distrito y Número se editan al inicio de `parcelas.py` (máximo 25 cada una).
+- Los distritos de cada tier (`DISTRITOS_POR_TIER`, máximo 25 por tier) y el número máximo de parcela (`NUMERO_MAX`) se editan al inicio de `parcelas.py`. Al elegir un tier solo aparecen sus distritos, y el número se elige en dos pasos (rango y luego número) porque Discord limita cada lista a 25 opciones.
 
 ## Ejecutar localmente
 

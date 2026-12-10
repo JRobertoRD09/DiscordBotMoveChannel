@@ -29,17 +29,28 @@ log = logging.getLogger("parcelas")
 
 # ---------------------------------------------------------------------------
 # Configuración del juego: editá estas listas según Rob Run.
-# Cada lista puede tener como máximo 25 opciones (límite de Discord).
+# Cada tier puede tener como máximo 25 distritos (límite de Discord).
 # ---------------------------------------------------------------------------
-TIERS = ["1", "2", "3"]
-DISTRITOS = ["Distrito 1", "Distrito 2", "Distrito 3", "Distrito 4", "Distrito 5"]
-NUMEROS = [str(n) for n in range(1, 21)]
+DISTRITOS_POR_TIER = {
+    "1": ["Cascadas", "LONEDORD", "REDSTONE", "DUSTBOWL", "FAIRFIELD", "RUSTVALE"],
+    "2": ["EL PESO", "FALLROCK", "RIVERTOWN"],
+    "3": ["TIERRAS ALTAS"],
+}
+TIERS = list(DISTRITOS_POR_TIER)
+DISTRITOS = [d for lista in DISTRITOS_POR_TIER.values() for d in lista]
+NUMERO_MAX = 51
+
+# Discord permite 25 opciones por lista, así que el número se elige en dos pasos:
+# primero el rango y después el número dentro de ese rango.
+# Los rangos se reparten parejos (con 51 quedan 1-17, 18-34 y 35-51).
+_TAMANO_RANGO = -(-NUMERO_MAX // -(-NUMERO_MAX // 25))
+RANGOS_NUMERO = [(i, min(i + _TAMANO_RANGO - 1, NUMERO_MAX)) for i in range(1, NUMERO_MAX + 1, _TAMANO_RANGO)]
 
 ARCHIVO_DATOS = Path("parcelas.json")
 LARGO_MAX_NOMBRE = 40
 
-assert len(TIERS) <= 25 and len(DISTRITOS) <= 25 and len(NUMEROS) <= 25, \
-    "Cada lista desplegable admite como máximo 25 opciones"
+assert len(TIERS) <= 25 and all(len(d) <= 25 for d in DISTRITOS_POR_TIER.values()) \
+    and len(RANGOS_NUMERO) <= 25 and all(b - a < 25 for a, b in RANGOS_NUMERO), "Cada lista desplegable admite como máximo 25 opciones"
 
 
 # ---------------------------------------------------------------------------
@@ -308,30 +319,79 @@ class ModalNombre(discord.ui.Modal, title="Nombre de la parcela"):
 
 
 class FormularioParcela(discord.ui.View):
+    """Formulario efímero. Las listas se rearman en cada paso:
+    al elegir el tier solo aparecen sus distritos, y al elegir el rango, sus números."""
+
     def __init__(self):
         super().__init__(timeout=600)
         self.tier = self.distrito = self.numero = None
+        self.rango: tuple[int, int] | None = None
+        self._armar()
 
-    @discord.ui.select(placeholder="1. Tier de la parcela", row=0,
-                       options=[discord.SelectOption(label=f"Tier {t}", value=t) for t in TIERS])
-    async def sel_tier(self, interaction: discord.Interaction, select: discord.ui.Select):
-        self.tier = select.values[0]
-        await interaction.response.defer()
+    def _armar(self) -> None:
+        self.clear_items()
 
-    @discord.ui.select(placeholder="2. Distrito", row=1,
-                       options=[discord.SelectOption(label=d, value=d) for d in DISTRITOS])
-    async def sel_distrito(self, interaction: discord.Interaction, select: discord.ui.Select):
-        self.distrito = select.values[0]
-        await interaction.response.defer()
+        sel_tier = discord.ui.Select(placeholder="1. Tier de la parcela", row=0, options=[
+            discord.SelectOption(label=f"Tier {t}", value=t, default=(t == self.tier)) for t in TIERS])
+        sel_tier.callback = self._elegir_tier
+        self.add_item(sel_tier)
 
-    @discord.ui.select(placeholder="3. Número de parcela", row=2,
-                       options=[discord.SelectOption(label=f"N.º {n}", value=n) for n in NUMEROS])
-    async def sel_numero(self, interaction: discord.Interaction, select: discord.ui.Select):
-        self.numero = select.values[0]
-        await interaction.response.defer()
+        if self.tier:
+            opciones = [discord.SelectOption(label=d, value=d, default=(d == self.distrito))
+                        for d in DISTRITOS_POR_TIER[self.tier]]
+            sel_distrito = discord.ui.Select(placeholder="2. Distrito", row=1, options=opciones)
+        else:
+            sel_distrito = discord.ui.Select(placeholder="2. Distrito (primero elegí el tier)", row=1,
+                                             options=[discord.SelectOption(label="-", value="-")], disabled=True)
+        sel_distrito.callback = self._elegir_distrito
+        self.add_item(sel_distrito)
 
-    @discord.ui.button(label="4. Ponerle nombre y enviar", style=discord.ButtonStyle.primary, row=3)
-    async def continuar(self, interaction: discord.Interaction, button: discord.ui.Button):
+        sel_rango = discord.ui.Select(placeholder="3. Rango del número de parcela", row=2, options=[
+            discord.SelectOption(label=f"N.º {a} al {b}", value=f"{a}-{b}", default=(self.rango == (a, b)))
+            for a, b in RANGOS_NUMERO])
+        sel_rango.callback = self._elegir_rango
+        self.add_item(sel_rango)
+
+        if self.rango:
+            a, b = self.rango
+            sel_numero = discord.ui.Select(placeholder="4. Número de parcela", row=3, options=[
+                discord.SelectOption(label=f"N.º {n}", value=str(n), default=(str(n) == self.numero))
+                for n in range(a, b + 1)])
+        else:
+            sel_numero = discord.ui.Select(placeholder="4. Número de parcela (primero elegí el rango)", row=3,
+                                           options=[discord.SelectOption(label="-", value="-")], disabled=True)
+        sel_numero.callback = self._elegir_numero
+        self.add_item(sel_numero)
+
+        boton = discord.ui.Button(label="5. Ponerle nombre y enviar", style=discord.ButtonStyle.primary, row=4)
+        boton.callback = self._continuar
+        self.add_item(boton)
+
+    async def _refrescar(self, interaction: discord.Interaction) -> None:
+        self._armar()
+        await interaction.response.edit_message(view=self)
+
+    async def _elegir_tier(self, interaction: discord.Interaction):
+        nuevo = interaction.data["values"][0]
+        if nuevo != self.tier:
+            self.tier, self.distrito = nuevo, None
+        await self._refrescar(interaction)
+
+    async def _elegir_distrito(self, interaction: discord.Interaction):
+        self.distrito = interaction.data["values"][0]
+        await self._refrescar(interaction)
+
+    async def _elegir_rango(self, interaction: discord.Interaction):
+        a, b = (int(x) for x in interaction.data["values"][0].split("-"))
+        if (a, b) != self.rango:
+            self.rango, self.numero = (a, b), None
+        await self._refrescar(interaction)
+
+    async def _elegir_numero(self, interaction: discord.Interaction):
+        self.numero = interaction.data["values"][0]
+        await self._refrescar(interaction)
+
+    async def _continuar(self, interaction: discord.Interaction):
         faltan = [n for n, v in (("Tier", self.tier), ("Distrito", self.distrito), ("Número", self.numero)) if v is None]
         if faltan:
             await interaction.response.send_message(f"Te falta elegir: {', '.join(faltan)}.", ephemeral=True)

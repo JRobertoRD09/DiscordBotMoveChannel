@@ -6,6 +6,8 @@ Variables de entorno requeridas:
     CANAL_REVISION_ID  Canal donde llegan las solicitudes de parcelas (ver parcelas.py).
     CANAL_LISTA_ID     Canal donde se publica la lista de parcelas aprobadas.
     ROL_REVISOR_ID     (opcional) Rol que puede aprobar o rechazar parcelas.
+    CANAL_ALARMA_ID    (opcional) Canal donde se publican las alarmas de ataque (ver alarma.py).
+    ROL_ALARMA_ID      (opcional) Rol a mencionar en las alarmas; si no está, @everyone.
 """
 
 import logging
@@ -15,6 +17,7 @@ import sys
 import discord
 from discord import app_commands
 
+from alarma import registrar_alarma
 from parcelas import registrar_parcelas
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -68,6 +71,9 @@ class BotJuntar(discord.Client):
             send_messages=True,
             embed_links=True,
             read_message_history=True,
+            attach_files=True,
+            mention_everyone=True,
+            send_tts_messages=True,
         )
         return discord.utils.oauth_url(
             self.application_id or 0, permissions=permisos, scopes=("bot", "applications.commands")
@@ -76,6 +82,8 @@ class BotJuntar(discord.Client):
     async def setup_hook(self) -> None:
         # Registra /parcelas y sus botones persistentes antes de sincronizar.
         registrar_parcelas(self, self.tree, GUILD_ID)
+        # Registra /alarma, /panel-alarma y sus botones (usa las parcelas aprobadas como bases).
+        registrar_alarma(self, self.tree, GUILD_ID)
 
         # Sincroniza solo en el servidor indicado para que los comandos aparezcan al instante.
         try:

@@ -507,6 +507,52 @@ async def cmd_quitar(interaction: discord.Interaction, solicitud: int):
     await interaction.followup.send(f"Parcela **{s['nombre']}** quitada de la lista.", ephemeral=True)
 
 
+class ConfirmarLimpiar(discord.ui.View):
+    """Pide confirmación antes de vaciar la lista (efímera, solo la ve quien usó el comando)."""
+
+    def __init__(self, autor_id: int, cantidad: int):
+        super().__init__(timeout=60)
+        self.autor_id = autor_id
+        self.cantidad = cantidad
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return interaction.user.id == self.autor_id
+
+    @discord.ui.button(label="Sí, vaciar la lista", style=discord.ButtonStyle.danger)
+    async def confirmar(self, interaction: discord.Interaction, button: discord.ui.Button):
+        gestor = interaction.client.parcelas
+        async with gestor.almacen.lock:
+            quitadas = 0
+            for s in gestor.almacen.solicitudes.values():
+                if s["estado"] == "aprobada":
+                    s["estado"] = "eliminada"
+                    quitadas += 1
+            gestor.almacen.guardar()
+        self.stop()
+        await interaction.response.edit_message(content=f"Vaciando la lista ({quitadas} parcela(s))...", view=None)
+        await gestor.actualizar_lista()
+        log.info("Lista de parcelas vaciada por %s (%d parcelas)", interaction.user, quitadas)
+        await interaction.edit_original_response(
+            content=f"🧹 Listo. Quité **{quitadas}** parcela(s) de la lista. Las solicitudes pendientes no se tocaron.")
+
+    @discord.ui.button(label="Cancelar", style=discord.ButtonStyle.secondary)
+    async def cancelar(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.stop()
+        await interaction.response.edit_message(content="Cancelado. La lista quedó igual.", view=None)
+
+
+@grupo.command(name="limpiar", description="Vacía la lista: quita todas las parcelas aprobadas")
+async def cmd_limpiar(interaction: discord.Interaction):
+    gestor = interaction.client.parcelas
+    cantidad = sum(1 for s in gestor.almacen.solicitudes.values() if s["estado"] == "aprobada")
+    if cantidad == 0:
+        await interaction.response.send_message("La lista ya está vacía.", ephemeral=True)
+        return
+    await interaction.response.send_message(
+        f"⚠️ Vas a quitar **{cantidad}** parcela(s) aprobada(s) de la lista. ¿Seguro?",
+        view=ConfirmarLimpiar(interaction.user.id, cantidad), ephemeral=True)
+
+
 # ---------------------------------------------------------------------------
 # Registro: llamar desde setup_hook en main.py, ANTES de tree.sync(...)
 # ---------------------------------------------------------------------------

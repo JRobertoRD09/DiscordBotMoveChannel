@@ -38,7 +38,7 @@ Si falta alguna (salvo `ROL_REVISOR_ID`), el bot muestra el error en consola y s
 
 ### Parcelas
 
-- `/parcelas panel` publica en el canal actual el botón **Inscribir parcela**. `/parcelas lista` refresca la lista y `/parcelas quitar solicitud:<N>` saca una parcela aprobada. Solo los ve quien tenga **Gestionar servidor**.
+- `/parcelas panel` publica en el canal actual el botón **Inscribir parcela**. `/parcelas lista` refresca la lista `/parcelas quitar solicitud:<N>` saca una parcela aprobada y `/parcelas limpiar` vacía toda la lista (pide confirmación y no toca las solicitudes pendientes). Solo los ve quien tenga **Gestionar servidor**.
 - El miembro elige Tier, Distrito y Número, le pone nombre, y la solicitud llega a `CANAL_REVISION_ID` con botones Aprobar y Rechazar. Le avisa por DM el resultado.
 - Los botones siguen funcionando después de reiniciar el bot.
 - Los datos se guardan en `parcelas.json` junto a `main.py` (no se sube al repo). Si lo borras, se pierden las parcelas inscritas.
